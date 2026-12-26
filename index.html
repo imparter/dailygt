@@ -203,8 +203,9 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
   </div>
   <div class="wk-opt no-print">
     <label><input type="checkbox" id="wkFull" checked onchange="renderWeek()"> 묵상 내용 전체 포함</label>
-    <button class="ab ex" onclick="window.print()">🖨 출력 / PDF</button>
+    <button class="ab ex" onclick="printWeek()">🖨 출력 / PDF</button>
   </div>
+  <div id="wkPdf" class="no-print"></div>
   <div id="wc"></div>
 </div>
 
@@ -844,6 +845,7 @@ function renderWeek(){
     `<div class="wk-note"><div class="hd">${labelOf(x.d)}${x.plan?' · '+esc(x.plan[0])+' / '+esc(x.plan[1]):''}</div><div class="dn">${esc(x.note.trim())}</div></div>`).join('')}</div>`:'';
 
   const sat=addDays(sunday,6);
+  document.getElementById('wkPdf').innerHTML='';
   document.getElementById('wc').innerHTML=
     `<div class="wk-title">주간 묵상 평가</div>
      <div class="wk-sub">${sunday.getFullYear()}년 ${md(sunday)} ~ ${sat.getFullYear()!==sunday.getFullYear()?sat.getFullYear()+'년 ':''}${md(sat)}</div>
@@ -856,6 +858,107 @@ function renderWeek(){
      <div class="card"><div class="wk-h">🗓 날짜별 현황</div>
        <table class="wk-tbl"><thead><tr><th>날짜</th><th class="c">묵상</th><th>적용</th><th class="c">평가</th></tr></thead><tbody>${rows}</tbody></table></div>
      ${notes}`;
+}
+
+// ── 출력 ──
+// 아이폰 홈 화면 앱에서는 window.print()가 동작하지 않으므로, PDF를 만들어 공유 창(프린트·파일에 저장)을 연다
+function weekPages(){
+  const W=1240,H=1754,M=90,pages=[];
+  let cv,g,y;
+  function newPage(){
+    cv=document.createElement('canvas');cv.width=W;cv.height=H;
+    g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);g.textBaseline='top';
+    pages.push(cv);y=M;
+  }
+  function text(t,size=28,color='#2c2416',bold=false){
+    const lh=Math.round(size*1.6);
+    const setFont=()=>{g.font=`${bold?'bold ':''}${size}px 'Noto Sans KR',sans-serif`;g.fillStyle=color;};
+    setFont();
+    String(t).split('\n').forEach(para=>{
+      let line='';
+      const put=()=>{
+        if(y+lh>H-M){newPage();setFont();}
+        g.fillText(line,M,y);y+=lh;
+      };
+      for(const ch of para){
+        if(line&&g.measureText(line+ch).width>W-M*2){put();line=ch;}
+        else line+=ch;
+      }
+      put();
+    });
+  }
+  function head(t){
+    if(y>H-M-200) newPage();
+    y+=28;text(t,34,'#5c4a2a',true);
+    g.fillStyle='#e8e2d9';g.fillRect(M,y+4,W-M*2,2);y+=20;
+  }
+  const $=q=>[...document.querySelectorAll('#wc '+q)];
+  newPage();
+  text($('.wk-title')[0].textContent,48,'#2c2416',true);
+  text($('.wk-sub')[0].textContent,28,'#8a7e6e');
+  y+=16;
+  text($('.wk-stat').map(e=>e.querySelector('span').textContent+' '+e.querySelector('b').textContent).join('   |   '),32,'#5c4a2a',true);
+  head('총평');
+  $('.wk-eval')[0].innerText.split('\n').forEach(l=>text(l));
+  head('날짜별 현황');
+  $('.wk-tbl tbody tr').forEach(tr=>{
+    const [day,done,apl,chk]=tr.children;
+    if(y>H-M-150) newPage();
+    text(`${day.querySelector('b').textContent}   ${done.textContent}   평가: ${chk.textContent}`,28,'#2c2416',true);
+    if(apl.textContent!=='–') text('적용: '+apl.textContent,26);
+    y+=12;
+  });
+  const notes=$('.wk-note');
+  if(notes.length) head('묵상 내용');
+  notes.forEach(n=>{
+    if(y>H-M-150) newPage();
+    text(n.querySelector('.hd').textContent,26,'#8a7e6e',true);
+    text(n.querySelector('.dn').textContent,26);
+    y+=24;
+  });
+  return pages;
+}
+// 평가서 이미지들을 A4 PDF 한 파일로 묶는다 (외부 라이브러리 없음)
+function makePdf(canvases){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const put=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length;};
+  const obj=(n,dict,stream)=>{
+    offs[n]=len;put(`${n} 0 obj\n${dict}\n`);
+    if(stream){put('stream\n');put(stream);put('\nendstream\n');}
+    put('endobj\n');
+  };
+  put('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,`<< /Type /Pages /Count ${canvases.length} /Kids [${canvases.map((c,i)=>(3+i*3)+' 0 R').join(' ')}] >>`);
+  canvases.forEach((c,i)=>{
+    const n=3+i*3,bin=atob(c.toDataURL('image/jpeg',0.92).split(',')[1]);
+    const jpg=Uint8Array.from(bin,ch=>ch.charCodeAt(0));
+    const draw='q 595.28 0 0 841.89 0 0 cm /I Do Q';
+    obj(n,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /I ${n+2} 0 R >> >> /Contents ${n+1} 0 R >>`);
+    obj(n+1,`<< /Length ${draw.length} >>`,draw);
+    obj(n+2,`<< /Type /XObject /Subtype /Image /Width ${c.width} /Height ${c.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>`,jpg);
+  });
+  const start=len,total=offs.length;
+  put(`xref\n0 ${total}\n0000000000 65535 f \n`);
+  for(let n=1;n<total;n++) put(String(offs[n]).padStart(10,'0')+' 00000 n \n');
+  put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+let pdfUrl='';
+function printWeek(){
+  if(!navigator.standalone){window.print();return;}
+  const box=document.getElementById('wkPdf');
+  try{
+    const name=`주간묵상_${keyOf(addDays(TODAY,-TODAY.getDay()+weekOffset*7))}.pdf`;
+    const blob=makePdf(weekPages());
+    if(pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfUrl=URL.createObjectURL(blob);
+    box.innerHTML=`<div class="wk-small" style="text-align:center;margin-bottom:12px;line-height:1.8">공유 창에서 <b>프린트</b> 또는 <b>파일에 저장</b>을 고르세요<br><a href="${pdfUrl}" download="${name}" style="color:var(--mc)">창이 안 뜨면 여기를 누르세요</a></div>`;
+    const files=[new File([blob],name,{type:'application/pdf'})];
+    if(navigator.canShare&&navigator.canShare({files})) navigator.share({files}).catch(()=>{});
+  }catch(err){
+    box.innerHTML=`<div style="color:#7a1a2a;font-size:12px;margin-bottom:8px">PDF 만들기 오류: ${esc(err.message)}</div>`;
+  }
 }
 
 // ── 전체 백업 · 불러오기 ──
