@@ -184,6 +184,15 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
   </div>
 </div>
 <div id="pg-hist" class="pg">
+  <div class="card">
+    <div class="arow" style="margin-top:0">
+      <button class="ab ex" onclick="backupAll()">⬇ 전체 백업</button>
+      <button class="ab cp" onclick="document.getElementById('bkFile').click()">⬆ 불러오기</button>
+    </div>
+    <input type="file" id="bkFile" accept=".txt,.json,text/plain,application/json" multiple hidden onchange="restoreFiles(this)">
+    <div class="wk-small" style="margin-top:8px;text-align:center">기록은 이 기기에만 저장됩니다. 가끔 백업해서 '파일에 저장' 해 두세요.</div>
+    <div id="bkMsg" style="font-size:12px;text-align:center;margin-top:6px;line-height:1.7"></div>
+  </div>
   <div id="hc"></div>
 </div>
 <div id="pg-week" class="pg">
@@ -752,7 +761,7 @@ function renderHist(){
     const n=localStorage.getItem('qt-note-'+k)||localStorage.getItem('qt-obs-'+k)||'';
     const chk=localStorage.getItem('qt-ycheck-'+k)||'';
     const badge=chk?`<span style="font-size:13px;margin-left:4px">${chkBadge[chk]||''}</span>`:'';
-    return`<div class="hitem" onclick="openDetail('${k}')"><div class="hd">${m.date||k}${badge}</div><div class="hr">${m.m||''}</div><div class="hp">${n||'(기록 없음)'}</div></div>`;
+    return`<div class="hitem" onclick="openDetail('${k}')"><div class="hd">${esc(m.date||k)}${badge}</div><div class="hr">${esc(m.m||'')}</div><div class="hp">${esc(n||'(기록 없음)')}</div></div>`;
   }).join('')+'</div>';
 }
 function openDetail(k){dKey=k;renderDetail(k);}
@@ -765,7 +774,7 @@ function renderDetail(k){
         .filter(Boolean).join('\n\n') || '';
   const chk=localStorage.getItem('qt-ycheck-'+k)||'';
   const chkHtml=chk?`<div class="dn-check ${chk}">${chkLabels[chk]||''}</div>`:'';
-  c.innerHTML=`<button class="bk" onclick="goBack()">← 목록으로</button><div class="card">${chkHtml}<div class="hd">${m.date||k}</div><div class="dtag"><span class="tag m">아침 ${m.m||''}</span><span class="tag e">저녁 ${m.e||''}</span></div><div class="div"></div><div class="dn">${note||'(기록 없음)'}</div></div>`;
+  c.innerHTML=`<button class="bk" onclick="goBack()">← 목록으로</button><div class="card">${chkHtml}<div class="hd">${esc(m.date||k)}</div><div class="dtag"><span class="tag m">아침 ${esc(m.m||'')}</span><span class="tag e">저녁 ${esc(m.e||'')}</span></div><div class="div"></div><div class="dn">${esc(note||'(기록 없음)')}</div></div>`;
 }
 function goBack(){dKey=null;renderHist();}
 // ── 주간 평가 (일요일 ~ 토요일) ──
@@ -980,6 +989,108 @@ function savePdf(){
   }catch(err){
     box.innerHTML=`<div style="color:#7a1a2a;font-size:12px;margin-bottom:8px">PDF 만들기 오류: ${esc(err.message)}</div>`;
   }
+}
+
+// ── 전체 백업 · 불러오기 ──
+// 같은 주소(imparter.github.io)의 다른 페이지 데이터가 섞이지 않도록 묵상 앱의 항목만 다룬다
+const BK_KEY=/^qt-(note|meta|ycheck|obs|med|apl|pry)-(\d{4}-\d{2}-\d{2})$/;
+let bkUrl='';
+function bkData(){
+  const data={};
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(BK_KEY.test(k)) data[k]=localStorage.getItem(k);
+  }
+  return data;
+}
+function saveIfWritten(){
+  if(hasContent(document.getElementById('ni').value)) silentSaveCurrent();
+}
+function backupAll(){
+  saveIfWritten();
+  const msg=document.getElementById('bkMsg'),data=bkData();
+  const days=new Set(Object.keys(data).map(k=>k.match(BK_KEY)).filter(m=>m[1]!=='meta'&&m[1]!=='ycheck'&&hasContent(data[m[0]])).map(m=>m[2])).size;
+  if(!days){msg.textContent='백업할 묵상 기록이 없습니다.';return;}
+  // 아이폰 공유 창이 받아 주도록 .txt 로 저장한다
+  const name=`묵상백업_${keyOf(new Date())}.txt`;
+  const file=new File([JSON.stringify({app:'gtbasic-backup',data})],name,{type:'text/plain'});
+  if(bkUrl) URL.revokeObjectURL(bkUrl);
+  bkUrl=URL.createObjectURL(file);
+  msg.innerHTML=`묵상 ${days}일치를 담았습니다.<br><a href="${bkUrl}" download="${name}" style="color:var(--mc)">⬇ ${name} 내려받기</a>`;
+  if(navigator.canShare&&navigator.canShare({files:[file]})) navigator.share({files:[file]}).catch(()=>{});
+}
+// 백업 파일 또는 '파일 저장'으로 만든 하루치 텍스트를 날짜별 기록으로 바꾼다
+function parseBackup(text){
+  const out={};
+  const day=k=>out[k]||(out[k]={note:'',meta:'',check:''});
+  text=text.replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').normalize('NFC');
+  if(text.trim().startsWith('{')){
+    const j=JSON.parse(text);
+    if(j.app!=='gtbasic-backup') return null;
+    const legacy={};
+    Object.keys(j.data).sort().forEach(key=>{
+      const m=key.match(BK_KEY),v=j.data[key];
+      if(!m||typeof v!=='string') return;
+      if(m[1]==='note') day(m[2]).note=v;
+      else if(m[1]==='meta') day(m[2]).meta=v;
+      else if(m[1]==='ycheck') day(m[2]).check=v;
+      else (legacy[m[2]]=legacy[m[2]]||{})[m[1]]=v;
+    });
+    Object.keys(legacy).forEach(k=>{
+      const d=day(k);
+      if(!d.note) d.note=['obs','med','apl','pry'].map(t=>legacy[k][t]).filter(Boolean).join('\n\n');
+    });
+    return out;
+  }
+  const dm=text.match(/^날짜: (\d{4})년 (\d{1,2})월 (\d{1,2})일.*$/m);
+  const body=text.match(/─+\n묵상 기록\n─+\n\n([\s\S]*)\n\n저장: /);
+  if(!dm||!body) return null;
+  const d=day(`${dm[1]}-${pad2(dm[2])}-${pad2(dm[3])}`);
+  d.note=body[1]==='(기록 없음)'?'':body[1];
+  d.meta=JSON.stringify({date:dm[0].slice(4),m:(text.match(/^아침 본문: (.*)$/m)||[])[1]||'',e:(text.match(/^저녁 본문: (.*)$/m)||[])[1]||''});
+  const c=(text.match(/^어제 적용 결과: (.*)$/m)||[])[1]||'';
+  d.check=c.includes('부분')?'partial':c.includes('못 지킴')?'notk':c.includes('세우지')?'noset':c.includes('지킴')?'kept':'';
+  return out;
+}
+// 이 기기에 이미 적힌 기록은 덮어쓰지 않는다
+function mergeBackup(days){
+  const keys=new Set(JSON.parse(localStorage.getItem('qt-keys')||'[]'));
+  const r={added:0,same:0,kept:[]};
+  Object.keys(days).forEach(k=>{
+    const d=days[k],cur=noteOf(k);
+    if(hasContent(d.note)){
+      if(!hasContent(cur)){
+        localStorage.setItem('qt-note-'+k,d.note);
+        if(d.meta) localStorage.setItem('qt-meta-'+k,d.meta);
+        keys.add(k);r.added++;
+      } else if(cur.trim()===d.note.trim()) r.same++;
+      else r.kept.push(k);
+    }
+    if(['kept','partial','notk','noset'].includes(d.check)&&!localStorage.getItem('qt-ycheck-'+k))
+      localStorage.setItem('qt-ycheck-'+k,d.check);
+  });
+  localStorage.setItem('qt-keys',JSON.stringify([...keys].sort().reverse()));
+  return r;
+}
+async function restoreFiles(input){
+  const msg=document.getElementById('bkMsg');
+  saveIfWritten();
+  const total={added:0,same:0,kept:[]};let bad=0;
+  for(const f of input.files){
+    try{
+      const days=parseBackup(await f.text());
+      if(!days){bad++;continue;}
+      const r=mergeBackup(days);
+      total.added+=r.added;total.same+=r.same;total.kept.push(...r.kept);
+    }catch(e){bad++;}
+  }
+  input.value='';
+  render();   // 화면의 빈 양식이 불러온 기록을 덮어쓰지 않도록 다시 읽는다
+  dKey=null;renderHist();
+  msg.textContent=[`${total.added}일치를 불러왔습니다.`,
+    total.same?`이미 있는 기록 ${total.same}일`:'',
+    total.kept.length?`내용이 달라 이 기기 것을 그대로 둔 날: ${total.kept.join(', ')}`:'',
+    bad?`읽을 수 없는 파일 ${bad}개`:''].filter(Boolean).join(' · ');
 }
 </script>
 </body>
