@@ -196,6 +196,11 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
     <label><input type="checkbox" id="wkFull" checked onchange="renderWeek()"> 묵상 내용 전체 포함</label>
     <button class="ab ex" onclick="window.print()">🖨 출력 / PDF</button>
   </div>
+  <div class="no-print" style="margin-bottom:12px">
+    <button class="ab cp" style="width:100%" onclick="shareWeek()">📤 이미지로 저장 · 공유</button>
+    <div class="wk-small" style="margin-top:5px;text-align:center">휴대폰에서 출력 버튼이 반응하지 않으면 이 버튼을 쓰세요</div>
+    <div id="wkImgs"></div>
+  </div>
   <div id="wc"></div>
 </div>
 
@@ -835,6 +840,7 @@ function renderWeek(){
     `<div class="wk-note"><div class="hd">${labelOf(x.d)}${x.plan?' · '+esc(x.plan[0])+' / '+esc(x.plan[1]):''}</div><div class="dn">${esc(x.note.trim())}</div></div>`).join('')}</div>`:'';
 
   const sat=addDays(sunday,6);
+  document.getElementById('wkImgs').innerHTML='';
   document.getElementById('wc').innerHTML=
     `<div class="wk-title">주간 묵상 평가</div>
      <div class="wk-sub">${sunday.getFullYear()}년 ${md(sunday)} ~ ${sat.getFullYear()!==sunday.getFullYear()?sat.getFullYear()+'년 ':''}${md(sat)}</div>
@@ -847,6 +853,83 @@ function renderWeek(){
      <div class="card"><div class="wk-h">🗓 날짜별 현황</div>
        <table class="wk-tbl"><thead><tr><th>날짜</th><th class="c">묵상</th><th>적용</th><th class="c">평가</th></tr></thead><tbody>${rows}</tbody></table></div>
      ${notes}`;
+}
+
+// ── 휴대폰용: 평가서를 A4 비율 이미지로 만들기 (홈 화면 앱에서는 window.print()가 동작하지 않을 수 있음) ──
+function weekPages(){
+  const W=1240,H=1754,M=90,pages=[];
+  let cv,g,y;
+  function newPage(){
+    cv=document.createElement('canvas');cv.width=W;cv.height=H;
+    g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,H);g.textBaseline='top';
+    pages.push(cv);y=M;
+  }
+  function text(t,size=28,color='#2c2416',bold=false){
+    const lh=Math.round(size*1.6);
+    const setFont=()=>{g.font=`${bold?'bold ':''}${size}px 'Noto Sans KR',sans-serif`;g.fillStyle=color;};
+    setFont();
+    String(t).split('\n').forEach(para=>{
+      let line='';
+      const put=()=>{
+        if(y+lh>H-M){newPage();setFont();}
+        g.fillText(line,M,y);y+=lh;
+      };
+      for(const ch of para){
+        if(line&&g.measureText(line+ch).width>W-M*2){put();line=ch;}
+        else line+=ch;
+      }
+      put();
+    });
+  }
+  function head(t){
+    if(y>H-M-200) newPage();
+    y+=28;text(t,34,'#5c4a2a',true);
+    g.fillStyle='#e8e2d9';g.fillRect(M,y+4,W-M*2,2);y+=20;
+  }
+  const $=q=>[...document.querySelectorAll('#wc '+q)];
+  newPage();
+  text($('.wk-title')[0].textContent,48,'#2c2416',true);
+  text($('.wk-sub')[0].textContent,28,'#8a7e6e');
+  y+=16;
+  text($('.wk-stat').map(e=>e.querySelector('span').textContent+' '+e.querySelector('b').textContent).join('   |   '),32,'#5c4a2a',true);
+  head('총평');
+  $('.wk-eval')[0].innerText.split('\n').forEach(l=>text(l));
+  head('날짜별 현황');
+  $('.wk-tbl tbody tr').forEach(tr=>{
+    const [day,done,apl,chk]=tr.children;
+    if(y>H-M-150) newPage();
+    text(`${day.querySelector('b').textContent}   ${done.textContent}   평가: ${chk.textContent}`,28,'#2c2416',true);
+    if(apl.textContent!=='–') text('적용: '+apl.textContent,26);
+    y+=12;
+  });
+  const notes=$('.wk-note');
+  if(notes.length) head('묵상 내용');
+  notes.forEach(n=>{
+    if(y>H-M-150) newPage();
+    text(n.querySelector('.hd').textContent,26,'#8a7e6e',true);
+    text(n.querySelector('.dn').textContent,26);
+    y+=24;
+  });
+  return pages;
+}
+function dataToFile(url,name){
+  const bin=atob(url.split(',')[1]),arr=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+  return new File([arr],name,{type:'image/png'});
+}
+function showImages(urls){
+  document.getElementById('wkImgs').innerHTML=
+    '<div class="wk-small" style="margin:10px 0 6px;text-align:center">아래 이미지를 길게 눌러 저장한 뒤 사진 앱에서 인쇄하세요</div>'+
+    urls.map(u=>`<img src="${u}" alt="주간 묵상 평가" style="width:100%;border:1px solid var(--border);margin-bottom:8px">`).join('');
+}
+function shareWeek(){
+  const urls=weekPages().map(c=>c.toDataURL('image/png'));
+  // 공유 창은 버튼을 누른 직후에만 열 수 있으므로 파일 변환은 동기로 처리
+  const sunday=keyOf(addDays(TODAY,-TODAY.getDay()+weekOffset*7));
+  const files=urls.map((u,i)=>dataToFile(u,`주간묵상_${sunday}_${i+1}.png`));
+  if(navigator.canShare&&navigator.canShare({files})){
+    navigator.share({files}).catch(err=>{if(err.name!=='AbortError') showImages(urls);});
+  } else showImages(urls);
 }
 </script>
 </body>
