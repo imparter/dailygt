@@ -99,6 +99,41 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
 .dn-check.partial{background:#fff8e0;color:#7a5a00}
 .dn-check.notk{background:#ffeef0;color:#7a1a2a}
 .div{height:1px;background:var(--border);margin:12px 0}
+
+/* 주간 평가 */
+.wk-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.wk-nav button{background:var(--al);color:var(--accent);border:1px solid #d4c8b4;border-radius:20px;padding:6px 11px;font-size:12px;font-family:'Noto Sans KR',sans-serif;cursor:pointer}
+.wk-opt{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-size:12px;color:var(--muted)}
+.wk-opt .ab{flex:0 0 auto;padding:9px 18px}
+.wk-title{font-family:'Noto Serif KR',serif;font-size:16px;font-weight:600;text-align:center}
+.wk-sub{font-size:12px;color:var(--muted);text-align:center;margin:2px 0 12px}
+.wk-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.wk-stat{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 4px;text-align:center}
+.wk-stat b{display:block;font-size:20px;color:var(--accent)}
+.wk-stat span{font-size:11px;color:var(--muted)}
+.wk-h{font-size:13px;font-weight:600;margin-bottom:8px}
+.wk-eval{font-size:13px;line-height:1.8}
+.wk-tbl{width:100%;border-collapse:collapse;font-size:12px}
+.wk-tbl th,.wk-tbl td{border-bottom:1px solid var(--border);padding:7px 3px;text-align:left;vertical-align:top}
+.wk-tbl th{font-size:11px;color:var(--muted);font-weight:500}
+.wk-tbl td.c,.wk-tbl th.c{text-align:center;white-space:nowrap}
+.wk-day{white-space:nowrap}
+.wk-small{font-size:11px;color:var(--muted)}
+.wk-apl{white-space:pre-wrap;word-break:break-word}
+.wk-note{margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.wk-note:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0}
+.wk-note .dn{font-size:13px;line-height:1.8;word-break:break-word}
+
+@media print{
+  @page{size:A4;margin:14mm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{max-width:none;background:#fff;min-height:0}
+  .hdr,.tabs,.no-print{display:none!important}
+  .pg{display:none!important}
+  #pg-week{display:block!important;padding:0}
+  .card,.wk-stat{box-shadow:none}
+  .wk-tbl tr,.wk-stats{break-inside:avoid}
+}
 </style>
 </head>
 <body>
@@ -114,6 +149,7 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
 <div class="tabs">
   <button class="tab on" onclick="showTab('qt')">📖 오늘 묵상</button>
   <button class="tab" onclick="showTab('hist')">📋 기록 목록</button>
+  <button class="tab" onclick="showTab('week')">📊 주간 평가</button>
 </div>
 <div id="pg-qt" class="pg on">
   <div class="card">
@@ -149,6 +185,18 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
 </div>
 <div id="pg-hist" class="pg">
   <div id="hc"></div>
+</div>
+<div id="pg-week" class="pg">
+  <div class="wk-nav no-print">
+    <button onclick="moveWeek(-1)">◀ 지난 주</button>
+    <button onclick="moveWeek(0)">이번 주</button>
+    <button onclick="moveWeek(1)">다음 주 ▶</button>
+  </div>
+  <div class="wk-opt no-print">
+    <label><input type="checkbox" id="wkFull" checked onchange="renderWeek()"> 묵상 내용 전체 포함</label>
+    <button class="ab ex" onclick="window.print()">🖨 출력 / PDF</button>
+  </div>
+  <div id="wc"></div>
 </div>
 
 <script>
@@ -600,9 +648,10 @@ function render(){
   // 전날(하루 전) 적용 표시
   const y=new Date(curDate); y.setDate(y.getDate()-1);
   const yk=keyOf(y);
-  const yApl=localStorage.getItem('qt-apl-'+yk)||'';
+  const yApl=applyOf(yk,noteOf(yk));
   const yApplyEl=document.getElementById('yApplyText');
-  yApplyEl.textContent=(yApl&&yApl.trim())?yApl:'어제 적용 기록 없음';
+  yApplyEl.textContent=yApl||'어제 적용 기록 없음';
+  yApplyEl.title=yApl; // 길어서 잘린 내용은 마우스를 올리면 보인다
 
   // 체크 상태 복원
   yCheckVal=localStorage.getItem('qt-ycheck-'+dk)||'';
@@ -675,6 +724,12 @@ function showTab(t){
   document.getElementById('pg-'+t).classList.add('on');
   event.currentTarget.classList.add('on');
   if(t==='hist') renderHist();
+  if(t==='week'){
+    // 작성 중인 묵상이 있으면 먼저 저장해서 평가에 반영
+    const v=document.getElementById('ni').value;
+    if(hasContent(v)||localStorage.getItem('qt-note-'+dk)!==null) silentSaveCurrent();
+    renderWeek();
+  }
 }
 let dKey=null;
 const chkBadge={kept:'✅',partial:'🔶',notk:'❌',noset:'📭'};
@@ -706,6 +761,93 @@ function renderDetail(k){
   c.innerHTML=`<button class="bk" onclick="goBack()">← 목록으로</button><div class="card">${chkHtml}<div class="hd">${m.date||k}</div><div class="dtag"><span class="tag m">아침 ${m.m||''}</span><span class="tag e">저녁 ${m.e||''}</span></div><div class="div"></div><div class="dn">${note||'(기록 없음)'}</div></div>`;
 }
 function goBack(){dKey=null;renderHist();}
+// ── 주간 평가 (일요일 ~ 토요일) ──
+let weekOffset=0;
+function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x;}
+function esc(t){return String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function noteOf(k){
+  return localStorage.getItem('qt-note-'+k)
+    || ['obs','med','apl','pry'].map(t=>localStorage.getItem('qt-'+t+'-'+k)).filter(Boolean).join('\n\n');
+}
+// 기본 양식(관찰·묵상·적용·기도 제목)만 있으면 묵상하지 않은 것으로 본다
+function hasContent(note){
+  return note.replace(/^[ \t]*(관찰|묵상|적용|기도)[ \t]*[:：]/gm,'').trim()!=='';
+}
+function applyOf(k,note){
+  const out=[];let on=false;
+  note.split('\n').forEach(line=>{
+    const h=line.match(/^\s*(관찰|묵상|적용|기도)\s*[:：](.*)$/);
+    if(h){on=h[1]==='적용';if(on)out.push(h[2].trim());}
+    else if(on)out.push(line);
+  });
+  return out.join('\n').trim()||(localStorage.getItem('qt-apl-'+k)||'').trim();
+}
+function moveWeek(n){weekOffset=n?weekOffset+n:0;renderWeek();}
+
+function renderWeek(){
+  const todayKey=keyOf(TODAY);
+  const sunday=addDays(TODAY,-TODAY.getDay()+weekOffset*7);
+  const days=[0,1,2,3,4,5,6].map(i=>{
+    const d=addDays(sunday,i),k=keyOf(d),note=noteOf(k),done=hasContent(note);
+    const nextKey=keyOf(addDays(d,1));
+    return{d,k,note,done,
+      status:done?'done':k>todayKey?'future':k===todayKey?'today':'missed',
+      apply:applyOf(k,note),
+      // 이 날의 적용은 다음 날의 '어제 적용' 체크로 평가된다
+      check:localStorage.getItem('qt-ycheck-'+nextKey)||'',
+      pending:nextKey>todayKey,
+      plan:S[d.getMonth()+1]&&S[d.getMonth()+1][d.getDate()]};
+  });
+  const md=d=>`${d.getMonth()+1}/${d.getDate()}(${WD[d.getDay()]})`;
+  const counted=days.filter(x=>x.status==='done'||x.status==='missed');
+  const done=days.filter(x=>x.done), missed=days.filter(x=>x.status==='missed');
+  const cnt={kept:0,partial:0,notk:0,noset:0};
+  days.forEach(x=>{if(x.check in cnt)cnt[x.check]++;});
+  const rated=cnt.kept+cnt.partial+cnt.notk;
+  const rate=counted.length?Math.round(done.length/counted.length*100):null;
+  const score=rated?Math.round((cnt.kept+cnt.partial*0.5)/rated*100):null;
+  const applied=days.filter(x=>x.apply).length;
+  const unrated=days.filter(x=>x.apply&&!x.check&&!x.pending);
+
+  const lines=[];
+  if(!counted.length) lines.push('아직 평가할 날이 없습니다.');
+  else{
+    lines.push(`📖 ${counted.length}일 중 <b>${done.length}일</b> 묵상했습니다. `+
+      (rate===100?'하루도 빠지지 않았습니다!':rate>=70?'꾸준히 이어가고 있습니다.':rate>=40?'절반 안팎입니다. 시간을 정해 두면 도움이 됩니다.':'다음 주에는 하루씩 다시 시작해 보세요.'));
+    if(missed.length) lines.push(`❗ 못한 날: ${missed.map(x=>md(x.d)).join(', ')}`);
+    lines.push(`✍️ 적용을 적은 날: <b>${applied}일</b>`);
+    if(rated) lines.push(`🔁 적용 평가 ${rated}건: 지킴 ${cnt.kept} · 부분 ${cnt.partial} · 못지킴 ${cnt.notk} → 실천율 <b>${score}%</b> (부분은 절반으로 계산)`);
+    else lines.push('🔁 아직 지킴·부분·못지킴으로 평가한 적용이 없습니다.');
+    if(cnt.noset) lines.push(`📭 적용을 세우지 못함: ${cnt.noset}건`);
+    if(unrated.length) lines.push(`⏳ 평가가 빠진 적용: ${unrated.map(x=>md(x.d)).join(', ')}`);
+  }
+
+  const mark={done:'✅ 함',missed:'❌ 못함',today:'⏳ 오늘',future:'–'};
+  const chkName={kept:'✅ 지킴',partial:'🔶 부분',notk:'❌ 못지킴',noset:'📭 못세움'};
+  const rows=days.map(x=>{
+    const chk=chkName[x.check]||(!x.apply?'–':x.pending?'<span class="wk-small">평가 전</span>':'<span class="wk-small">미평가</span>');
+    return `<tr><td class="wk-day"><b>${md(x.d)}</b><div class="wk-small">${x.plan?esc(x.plan[0])+'<br>'+esc(x.plan[1]):''}</div></td>`+
+      `<td class="c">${mark[x.status]}</td><td class="wk-apl">${x.apply?esc(x.apply):'<span class="wk-small">–</span>'}</td><td class="c">${chk}</td></tr>`;
+  }).join('');
+
+  const full=document.getElementById('wkFull').checked;
+  const notes=full&&done.length?`<div class="card"><div class="wk-h">📝 묵상 내용</div>${done.map(x=>
+    `<div class="wk-note"><div class="hd">${labelOf(x.d)}${x.plan?' · '+esc(x.plan[0])+' / '+esc(x.plan[1]):''}</div><div class="dn">${esc(x.note.trim())}</div></div>`).join('')}</div>`:'';
+
+  const sat=addDays(sunday,6);
+  document.getElementById('wc').innerHTML=
+    `<div class="wk-title">주간 묵상 평가</div>
+     <div class="wk-sub">${sunday.getFullYear()}년 ${md(sunday)} ~ ${sat.getFullYear()!==sunday.getFullYear()?sat.getFullYear()+'년 ':''}${md(sat)}</div>
+     <div class="wk-stats">
+       <div class="wk-stat"><b>${done.length}/${counted.length}</b><span>묵상한 날</span></div>
+       <div class="wk-stat"><b>${rate===null?'–':rate+'%'}</b><span>묵상률</span></div>
+       <div class="wk-stat"><b>${score===null?'–':score+'%'}</b><span>적용 실천율</span></div>
+     </div>
+     <div class="card"><div class="wk-h">📌 총평</div><div class="wk-eval">${lines.join('<br>')}</div></div>
+     <div class="card"><div class="wk-h">🗓 날짜별 현황</div>
+       <table class="wk-tbl"><thead><tr><th>날짜</th><th class="c">묵상</th><th>적용</th><th class="c">평가</th></tr></thead><tbody>${rows}</tbody></table></div>
+     ${notes}`;
+}
 </script>
 </body>
 </html>
