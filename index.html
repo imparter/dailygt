@@ -919,17 +919,22 @@ function dataToFile(url,name){
 }
 function showImages(urls){
   document.getElementById('wkImgs').innerHTML=
-    '<div class="wk-small" style="margin:10px 0 6px;text-align:center">아래 이미지를 길게 눌러 저장한 뒤 사진 앱에서 인쇄하세요</div>'+
+    '<div class="wk-small" style="margin:10px 0 6px;text-align:center">아래 이미지를 길게 눌러 저장하거나 공유한 뒤, 사진 앱에서 인쇄하세요</div>'+
     urls.map(u=>`<img src="${u}" alt="주간 묵상 평가" style="width:100%;border:1px solid var(--border);margin-bottom:8px">`).join('');
+  document.getElementById('wkImgs').scrollIntoView({block:'nearest'});
 }
 function shareWeek(){
-  const urls=weekPages().map(c=>c.toDataURL('image/png'));
-  // 공유 창은 버튼을 누른 직후에만 열 수 있으므로 파일 변환은 동기로 처리
-  const sunday=keyOf(addDays(TODAY,-TODAY.getDay()+weekOffset*7));
-  const files=urls.map((u,i)=>dataToFile(u,`주간묵상_${sunday}_${i+1}.png`));
-  if(navigator.canShare&&navigator.canShare({files})){
-    navigator.share({files}).catch(err=>{if(err.name!=='AbortError') showImages(urls);});
-  } else showImages(urls);
+  try{
+    const urls=weekPages().map(c=>c.toDataURL('image/png'));
+    // 아이폰에서는 공유 창이 오류 없이 안 열릴 수 있으므로 이미지를 항상 먼저 화면에 보여 준다
+    showImages(urls);
+    const sunday=keyOf(addDays(TODAY,-TODAY.getDay()+weekOffset*7));
+    const files=urls.map((u,i)=>dataToFile(u,`주간묵상_${sunday}_${i+1}.png`));
+    if(navigator.canShare&&navigator.canShare({files})) navigator.share({files}).catch(()=>{});
+  }catch(err){
+    document.getElementById('wkImgs').insertAdjacentHTML('afterbegin',
+      `<div style="color:#7a1a2a;font-size:12px;margin-top:8px">이미지 처리 중 오류: ${esc(err.message)}</div>`);
+  }
 }
 </script>
 </body>
