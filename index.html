@@ -66,6 +66,8 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
 .chk.notk{background:#ffeef0;color:#7a1a2a;border-color:#e8a0a8}
 .chk.sel-kept{background:#1a6a3a;color:#fff;border-color:#1a6a3a}
 .chk.sel-partial{background:#b88a00;color:#fff;border-color:#b88a00}
+.chk.sel-notk{background:#b00020;color:#fff;border-color:#b00020}
+.yreason{width:100%;padding:8px 10px;font-size:14px;font-family:'Noto Sans KR',sans-serif;border:1px solid var(--border);border-radius:8px;background:#fff}
 .chk.noset{background:#f0f0f0;color:#666;border-color:#bbb}
 .chk.sel-noset{background:#555;color:#fff;border-color:#555}
 
@@ -173,6 +175,7 @@ textarea::placeholder{color:#c0b8ac;font-size:13px}
         <button class="chk notk" id="chk-notk" onclick="selectCheck('notk')">❌ 못지킴</button>
         <button class="chk noset" id="chk-noset" onclick="selectCheck('noset')">📭 세우지못함</button>
       </div>
+      <input type="text" class="yreason" id="yReason" placeholder="사유를 적어 주세요" oninput="saveReason()">
     </div>
     <textarea id="ni" style="min-height:260px;background:var(--bg);border:1px solid var(--border);border-radius:10px;"></textarea>
     <div class="arow">
@@ -666,6 +669,7 @@ function render(){
   // 체크 상태 복원
   yCheckVal=localStorage.getItem('qt-ycheck-'+dk)||'';
   applyCheckUI(yCheckVal);
+  document.getElementById('yReason').value=localStorage.getItem('qt-yreason-'+dk)||'';
 
   // 메모 로드
   const DEFAULT_NOTE=`관찰:\n\n묵상:\n\n적용:\n\n기도:`;
@@ -681,6 +685,9 @@ function selectCheck(val){
   yCheckVal=val;
   localStorage.setItem('qt-ycheck-'+dk,val);
   applyCheckUI(val);
+}
+function saveReason(){
+  localStorage.setItem('qt-yreason-'+dk,document.getElementById('yReason').value);
 }
 function applyCheckUI(val){
   ['kept','partial','notk','noset'].forEach(v=>{
@@ -837,7 +844,7 @@ function renderWeek(){
   const rows=days.map(x=>{
     const chk=chkName[x.check]||(!x.apply?'–':x.pending?'<span class="wk-small">평가 전</span>':'<span class="wk-small">미평가</span>');
     return `<tr><td class="wk-day"><b>${md(x.d)}</b><div class="wk-small">${x.plan?esc(x.plan[0])+'<br>'+esc(x.plan[1]):''}</div></td>`+
-      `<td class="c">${mark[x.status]}</td><td class="wk-apl">${x.apply?esc(x.apply):'<span class="wk-small">–</span>'}</td><td class="c">${chk}</td></tr>`;
+      `<td class="c">${mark[x.status]}</td><td class="wk-apl">${x.apply?esc(x.apply):'<span class="wk-small">–</span>'}</td><td class="c">${chk}<div class="wk-small" style="white-space:normal">${esc(localStorage.getItem('qt-yreason-'+keyOf(addDays(x.d,1)))||'')}</div></td></tr>`;
   }).join('');
 
   const full=document.getElementById('wkFull').checked;
@@ -963,7 +970,7 @@ function printWeek(){
 
 // ── 전체 백업 · 불러오기 ──
 // 같은 주소(imparter.github.io)의 다른 페이지 데이터가 섞이지 않도록 묵상 앱의 항목만 다룬다
-const BK_KEY=/^qt-(note|meta|ycheck|obs|med|apl|pry)-(\d{4}-\d{2}-\d{2})$/;
+const BK_KEY=/^qt-(note|meta|ycheck|yreason|obs|med|apl|pry)-(\d{4}-\d{2}-\d{2})$/;
 let bkUrl='';
 function bkData(){
   const data={};
@@ -979,7 +986,7 @@ function saveIfWritten(){
 function backupAll(){
   saveIfWritten();
   const msg=document.getElementById('bkMsg'),data=bkData();
-  const days=new Set(Object.keys(data).map(k=>k.match(BK_KEY)).filter(m=>m[1]!=='meta'&&m[1]!=='ycheck'&&hasContent(data[m[0]])).map(m=>m[2])).size;
+  const days=new Set(Object.keys(data).map(k=>k.match(BK_KEY)).filter(m=>m[1]!=='meta'&&m[1]!=='ycheck'&&m[1]!=='yreason'&&hasContent(data[m[0]])).map(m=>m[2])).size;
   if(!days){msg.textContent='백업할 묵상 기록이 없습니다.';return;}
   // 아이폰 공유 창이 받아 주도록 .txt 로 저장한다
   const name=`묵상백업_${keyOf(new Date())}.txt`;
@@ -1004,6 +1011,7 @@ function parseBackup(text){
       if(m[1]==='note') day(m[2]).note=v;
       else if(m[1]==='meta') day(m[2]).meta=v;
       else if(m[1]==='ycheck') day(m[2]).check=v;
+      else if(m[1]==='yreason') day(m[2]).reason=v;
       else (legacy[m[2]]=legacy[m[2]]||{})[m[1]]=v;
     });
     Object.keys(legacy).forEach(k=>{
@@ -1038,6 +1046,7 @@ function mergeBackup(days){
     }
     if(['kept','partial','notk','noset'].includes(d.check)&&!localStorage.getItem('qt-ycheck-'+k))
       localStorage.setItem('qt-ycheck-'+k,d.check);
+    if(d.reason&&!localStorage.getItem('qt-yreason-'+k)) localStorage.setItem('qt-yreason-'+k,d.reason);
   });
   localStorage.setItem('qt-keys',JSON.stringify([...keys].sort().reverse()));
   return r;
